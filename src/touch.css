@@ -106,6 +106,9 @@
 }
 
 .touch-top {
+  /* Day/night + respawn now live in the HUD's top row (game/hud.js), clear of
+     Boxity's reserved toolbar, which spans the whole top edge on phones. */
+  display: none !important;
   position: absolute;
   top: calc(var(--safe-t) + var(--pad));
   right: calc(var(--safe-r) + var(--pad));
