@@ -21,6 +21,40 @@ export function rollPet(podId) {
   return list[list.length - 1]
 }
 
+// A drone for pet `id`, starting over `at`; null for an unknown id.
+export function addDrone(scene, id, at) {
+  const def = petDef(id)
+  if (!def) return null
+  const mesh = buildPet(def)
+  const pos = new Vector3(at.x, at.y + 2, at.z)
+  mesh.position.copy(pos)
+  scene.add(mesh)
+  return { mesh, pos, def }
+}
+
+export function removeDrone(scene, drone) {
+  scene.remove(drone.mesh)
+  drone.mesh.traverse((o) => o.geometry?.dispose()) // baked per drone; materials are shared
+}
+
+// Floats drones behind a player standing at `p`, facing `f` (rad).
+export function flyDrones(drones, p, f, dt, t) {
+  let i = 0
+  const n = drones.size ?? drones.length
+  for (const s of drones.values()) {
+    // Fan out behind the player.
+    const spread = n > 1 ? (i / (n - 1) - 0.5) * 2.4 : 0
+    const k = 1 - Math.exp(-6 * dt)
+    s.pos.x += (p.x - Math.sin(f) * 2.2 + Math.cos(f) * spread - s.pos.x) * k
+    s.pos.y += (p.y + 2.1 + Math.sin(t * 2.4 + i * 1.7) * 0.18 - s.pos.y) * k
+    s.pos.z += (p.z - Math.cos(f) * 2.2 - Math.sin(f) * spread - s.pos.z) * k
+    s.mesh.position.copy(s.pos)
+    s.mesh.rotation.y = f + Math.sin(t * 1.3 + i) * 0.3
+    s.mesh.rotation.z = Math.sin(t * 2 + i) * 0.1
+    i++
+  }
+}
+
 export function createPets(scene, pods, hooks) {
   const shown = new Map() // uid -> { mesh, pos }
   let key = ''
@@ -32,19 +66,14 @@ export function createPets(scene, pods, hooks) {
     key = k
     for (const [uid, s] of shown) {
       if (!eq.some((p) => p.uid === uid)) {
-        scene.remove(s.mesh)
+        removeDrone(scene, s)
         shown.delete(uid)
       }
     }
     for (const p of eq) {
       if (shown.has(p.uid)) continue
-      const def = petDef(p.id)
-      if (!def) continue
-      const mesh = buildPet(def)
-      const pos = new Vector3(player.position.x, player.position.y + 2, player.position.z)
-      mesh.position.copy(pos)
-      scene.add(mesh)
-      shown.set(p.uid, { mesh, pos, def })
+      const drone = addDrone(scene, p.id, player.position)
+      if (drone) shown.set(p.uid, drone)
     }
   }
 
@@ -96,27 +125,7 @@ export function createPets(scene, pods, hooks) {
       return d ? hatch(d, free) : null
     },
     update(dt, t) {
-      const p = player.renderPosition
-      const f = player.facing
-      let i = 0
-      const n = shown.size
-      for (const s of shown.values()) {
-        // Fan out behind the player.
-        const spread = n > 1 ? (i / (n - 1) - 0.5) * 2.4 : 0
-        const bx = -Math.sin(f) * 2.2 + Math.cos(f) * spread
-        const bz = -Math.cos(f) * 2.2 - Math.sin(f) * spread
-        const tx = p.x + bx
-        const ty = p.y + 2.1 + Math.sin(t * 2.4 + i * 1.7) * 0.18
-        const tz = p.z + bz
-        const k = 1 - Math.exp(-6 * dt)
-        s.pos.x += (tx - s.pos.x) * k
-        s.pos.y += (ty - s.pos.y) * k
-        s.pos.z += (tz - s.pos.z) * k
-        s.mesh.position.copy(s.pos)
-        s.mesh.rotation.y = f + Math.sin(t * 1.3 + i) * 0.3
-        s.mesh.rotation.z = Math.sin(t * 2 + i) * 0.1
-        i++
-      }
+      flyDrones(shown, player.renderPosition, player.facing, dt, t)
     },
   }
 }

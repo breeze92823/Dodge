@@ -39,6 +39,10 @@ export const AVATAR_SLOTS = [
   // Worn as a pair: the mesh is the left piece, the right one is mirrored.
   { key: 'handId', kind: 'pair', type: 'hand', bones: ['ArmL2_leaf', 'ArmR2_leaf'] },
   { key: 'shoesId', kind: 'pair', type: 'shoes', bones: ['LegL2_leaf', 'LegR2_leaf'] },
+  // Held accessories, one per hand; the right hand's mesh is already mirrored.
+  // Only sent when the game's "Allow held accessories" setting is on.
+  { key: 'heldLId', kind: 'held', type: 'held', texture: 'held', bones: ['ArmL2_leaf'] },
+  { key: 'heldRId', kind: 'held', type: 'held-r', texture: 'held', bones: ['ArmR2_leaf'] },
 ]
 
 export function partUrl(slot, id) {
@@ -49,7 +53,7 @@ export function partUrl(slot, id) {
 export function itemUrls(slot, id) {
   return {
     mesh: `${AVATAR_CDN()}/items/${slot.type}/${id}.obj`,
-    texture: `${AVATAR_CDN()}/textures/${slot.type}/${id}.png`,
+    texture: `${AVATAR_CDN()}/textures/${slot.texture ?? slot.type}/${id}.png`,
   }
 }
 

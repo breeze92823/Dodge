@@ -18,8 +18,10 @@ import {
   MeshStandardMaterial,
   NearestFilter,
   NearestMipmapLinearFilter,
+  Quaternion,
   SRGBColorSpace,
   TextureLoader,
+  Vector3,
 } from 'three'
 import { MATERIAL_PBR, PLAYER_DIMS, PROPORTIONS, RIG, RIG_HEIGHT, clamp } from '../config.js'
 import { AVATAR_SLOTS, assetUrl, composedSkinUrl, describeItem, isEquipped, itemUrls, partUrl, skinUrl } from './cdn.js'
@@ -201,15 +203,17 @@ async function applyItem(root, slot, id) {
   anchor.add(object)
 }
 
-// Hand and shoe accessories are authored in the rest pose: parent each to its
-// wrist / ankle with inverse(bone rest, model space), the right one mirrored.
-// Must run before the rig is posed or reshaped.
-async function applyPair(root, slot, id) {
+// Hand, shoe and held accessories are authored in the rest pose: parent each to
+// its wrist / ankle with inverse(bone rest, model space). A pair's right piece is
+// the left mesh mirrored. Must run before the rig is posed or reshaped.
+async function applyLimbItem(root, slot, id) {
   const item = await describeItem(id)
   const fallback = itemUrls(slot, id)
+  // The catalogue's mesh is the left hand's; the right hand has its own folder.
+  const listed = slot.key === 'heldRId' ? null : assetUrl(item?.assetPaths?.mesh)
   let object
   try {
-    object = await objLoader.loadAsync(assetUrl(item?.assetPaths?.mesh) || fallback.mesh)
+    object = await objLoader.loadAsync(listed || fallback.mesh)
   } catch (err) {
     console.warn('[avatarLoader] accessory failed to load', slot.key, err)
     return
@@ -233,10 +237,30 @@ async function applyPair(root, slot, id) {
     })
     const local = new Matrix4().copy(root.matrixWorld).invert().multiply(bone.matrixWorld).invert()
     if (side === 1) local.multiply(new Matrix4().makeScale(-1, 1, 1))
-    piece.matrixAutoUpdate = false
-    piece.matrix.copy(local)
+    follow(piece, root, local)
     bone.add(piece)
   })
+}
+
+const bonePos = new Vector3()
+const boneQuat = new Quaternion()
+const boneScale = new Vector3()
+const rootScale = new Vector3()
+
+// The piece follows its bone's position and rotation only, so a longer arm or a
+// taller body never stretches it out of shape.
+function follow(piece, root, local) {
+  piece.matrixAutoUpdate = false
+  piece.matrix.copy(local)
+  piece.updateMatrixWorld = function (force) {
+    const bone = this.parent
+    bone.matrixWorld.decompose(bonePos, boneQuat, boneScale)
+    rootScale.setFromMatrixScale(root.matrixWorld)
+    rootScale.setScalar(rootScale.x) // the rig's unit scale, without the height stretch
+    this.matrixWorld.compose(bonePos, boneQuat, rootScale).multiply(local)
+    this.matrixWorldNeedsUpdate = false
+    for (const child of this.children) child.updateMatrixWorld(true)
+  }
 }
 
 // A hat can insist on a head ('-1' = the stock one) because it is modelled
@@ -265,7 +289,7 @@ export async function attachEquippedAccessories(root, equipped, { signal, skinTe
     await applySkin(root, equipped, skinTextureUrl)
     if (signal?.aborted) return
     // Slots load in parallel; each one swallows its own failure.
-    const apply = { part: applyPart, item: applyItem, pair: applyPair }
+    const apply = { part: applyPart, item: applyItem, pair: applyLimbItem, held: applyLimbItem }
     await Promise.all(AVATAR_SLOTS.filter((slot) => isEquipped(equipped[slot.key])).map((slot) => apply[slot.kind](root, slot, equipped[slot.key])))
   } catch (err) {
     console.warn('[avatarLoader] equipping avatar failed', err)

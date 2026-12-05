@@ -288,9 +288,14 @@ export const BOXITY_BOARDS = [
   { id: 'level', label: 'Level' },
 ]
 export const PARTY_MAX = 50
+// The game's own sign-in / friends / invite / avatar-editor window (game/social.js). Boxity's
+// publishing rules forbid these inside its portal (it draws them itself), so by default they show
+// only when the game runs outside it. 'always' shows them in the portal too (fails Boxity's audit);
+// 'never' hides them.
+export const SOCIAL_BUTTONS = 'standalone'
 export const AD_REWARD = { boost: 'dodge2x', minutes: 5, name: '2x Dodge' } // watch-an-ad boost
 // Other players (game/remotePlayers.js): distances in m; looks load within dressDist; phones draw fewer.
-export const REMOTE = { max: 40, maxMobile: 14, drawDist: 220, dressDist: 80, animateDist: 90, follow: 12, snap: 10, tagY: 2.35, tagHeight: 0.42, bubbleY: 2.7 }
+export const REMOTE = { max: 40, maxMobile: 14, drawDist: 220, dressDist: 80, animateDist: 90, follow: 12, snap: 10, tagY: 2.35, tagHeight: 0.42, bubbleY: 2.7, petDist: 60, petDistMobile: 25 }
 export const NEON_COLORS = { pink: '#ff2bd6', cyan: '#22e6ff', yellow: '#ffe23a', green: '#3dff6a', orange: '#ff8a1f', purple: '#a35bff', red: '#ff3b5c', white: '#ffffff' }
 
 // --- Hub layout (hub.js). +X east, +Z south; spawn faces north (-Z) toward The Run.
