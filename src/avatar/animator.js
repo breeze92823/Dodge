@@ -4,8 +4,8 @@
 // cycle at two depths, its phase advancing with distance travelled so the feet
 // stay planted at any speed. Writes only to bones and the avatar root's
 // rotation / position.y (the player group owns world placement).
-import { ANIM } from '../config.js'
-import { PlayerRig, PoseBuffer } from './rig.js'
+import { ANIM, WALL } from '../config.js'
+import { BONE_INDEX, PlayerRig, PoseBuffer } from './rig.js'
 
 const TAU = Math.PI * 2
 const clamp = (v, lo, hi) => (v < lo ? lo : v > hi ? hi : v)
@@ -44,6 +44,25 @@ class PlayerAnimator {
     this.idleTime = 0
     this.airTime = 0
     this.bank = 0
+    // Action overlay (abilities.js): a partial pose blended over locomotion.
+    this.overlayDef = null
+    this.overlayW = 0
+    this.overlayPitch = 0
+    this.overlayBob = 0
+    // Wall-run lean (rad, + = top tilts to the rig's -X) and the wall-jump cartwheel.
+    this.wallTilt = 0
+    this.flipT = 1
+    this.flipDir = 1
+    this.kicks = 0
+  }
+
+  // def: { Bone: {x, y, z} } for the bones the action drives; w 0..1; pitch tilts
+  // the whole body (+ = lean back), bob lowers it (slide). Pass null to clear.
+  setOverlay(def, w = 1, pitch = 0, bob = 0) {
+    this.overlayDef = def
+    this.overlayW = def ? w : 0
+    this.overlayPitch = pitch
+    this.overlayBob = bob
   }
 
   dispose() {
@@ -52,18 +71,41 @@ class PlayerAnimator {
     this.root.position.y = 0
   }
 
-  // input: { grounded, speed, verticalVelocity, turn (-1..1) }
+  // input: { grounded, speed, verticalVelocity, turn (-1..1), wall (-1 / 0 / +1: the
+  // side of the rig a wall is on while wall-running), kicks (wall-jump counter) }
   update(dt, input) {
     if (!(dt > 0)) return
     this.stateTime += dt
     this.resolveState(dt, input)
     this.writePose(dt, input)
     this.blend(dt)
+    if (this.overlayDef && this.overlayW > 0) {
+      const out = this.output.rotations
+      const w = this.overlayW
+      for (const bone in this.overlayDef) {
+        const r = this.overlayDef[bone]
+        const at = BONE_INDEX[bone] * 3
+        out[at] += ((r.x ?? 0) - out[at]) * w
+        out[at + 1] += ((r.y ?? 0) - out[at + 1]) * w
+        out[at + 2] += ((r.z ?? 0) - out[at + 2]) * w
+      }
+    }
     this.rig.applyPose(this.output)
     this.applyVisual(dt, input)
   }
 
   resolveState(dt, input) {
+    if (input.kicks !== undefined && input.kicks !== this.kicks) {
+      // Kicked off a wall: cartwheel away from it.
+      this.kicks = input.kicks
+      this.flipT = 0
+      this.flipDir = this.wallTilt >= 0 ? 1 : -1
+    }
+    if (input.wall) {
+      this.airTime = 0
+      this.setState('wallrun', 0.1)
+      return
+    }
     if (!input.grounded) {
       // Ignore the few frames of a step down a ledge; only a real drop is airborne.
       this.airTime += dt
@@ -108,6 +150,23 @@ class PlayerAnimator {
         const frequency = clamp(input.speed / L.strideDistance, L.minFrequency, L.maxFrequency)
         this.phase = (this.phase + frequency * TAU * dt) % TAU
         this.writeLocomotion(t, input.speed)
+        break
+      }
+      case 'wallrun': {
+        // A sprint cycle, a touch faster than the ground run, arms pumping wide;
+        // the body leans off the wall in applyVisual.
+        const speed = Math.max(input.speed, L.sprintSpeed)
+        const frequency = clamp(speed / L.strideDistance, L.minFrequency, L.maxFrequency) * 1.1
+        this.phase = (this.phase + frequency * TAU * dt) % TAU
+        this.writeLocomotion(t, speed)
+        const side = input.wall
+        // The arm by the wall reaches out to it, the outer one swings wide for balance.
+        const near = side > 0 ? 'ArmR1' : 'ArmL1'
+        const far = side > 0 ? 'ArmL1' : 'ArmR1'
+        t.add(near, -0.35, 0, side * 0.9)
+        t.add(far, 0, 0, -side * 0.55)
+        t.add('Neck1', 0.1, 0, side * 0.35) // head stays level-ish, looking ahead
+        t.bobY *= 0.5
         break
       }
       case 'airborne': {
@@ -178,7 +237,18 @@ class PlayerAnimator {
   applyVisual(dt, input) {
     const wantBank = this.state === 'run' ? -input.turn * L.bankAngle * 0.6 : 0
     this.bank += (wantBank - this.bank) * (1 - Math.exp(-L.bankRate * dt))
-    this.root.rotation.set(0, 0, this.bank)
-    this.root.position.y = this.output.bobY
+    const tilt = (input.wall || 0) * WALL.tilt
+    this.wallTilt += (tilt - this.wallTilt) * (1 - Math.exp(-(tilt ? 14 : 8) * dt))
+    let flip = 0
+    if (this.flipT < 1) {
+      this.flipT = Math.min(1, this.flipT + dt / 0.5)
+      flip = this.flipDir * TAU * ease(this.flipT)
+    }
+    this.root.rotation.set(-this.overlayPitch * this.overlayW, 0, this.bank + this.wallTilt + flip)
+    this.root.position.y = this.output.bobY + this.overlayBob * this.overlayW
+    // The cartwheel turns round the hips, not the feet.
+    const h = 0.95
+    this.root.position.x = flip ? h * Math.sin(flip) : 0
+    this.root.position.y += flip ? h * (1 - Math.cos(flip)) : 0
   }
 }

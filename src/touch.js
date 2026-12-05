@@ -6,7 +6,7 @@
 //   buttons     - jump, sprint (toggle), camera mode, plus day-night/respawn
 import './touch.css'
 import { COARSE_POINTER, TOUCH } from './config.js'
-import { inputState, requestLock, setTouchMove, setTouchSprint } from './input.js'
+import { inputState, requestLock, setTouchMove } from './input.js'
 
 const ICONS = {
   day: '<svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="4"/><path d="M12 2v3M12 19v3M2 12h3M19 12h3M4.9 4.9l2.1 2.1M17 17l2.1 2.1M4.9 19.1 7 17M17 7l2.1-2.1"/></svg>',
@@ -156,15 +156,10 @@ export function installTouch(actions) {
     button('small', ICONS.respawn, actions.respawn),
   )
 
-  let sprinting = false
+  // Sprint is gone (Dash/Slide/Punch are HUD buttons, hud.js); the cluster keeps jump + camera.
   const cluster = el('div', 'touch-cluster')
   cluster.append(
     button('mode', 'CAM', actions.mode),
-    button('sprint', 'RUN', (b) => {
-      sprinting = !sprinting
-      b.classList.toggle('on', sprinting)
-      setTouchSprint(sprinting)
-    }),
     button('jump', 'JUMP', () => {
       inputState.jump = true
     }),

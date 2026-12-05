@@ -2,7 +2,8 @@
 // here may throw when the SDK is missing: a blocked sdk.bloxity.io leaves the
 // game fully playable on the default avatar and keyboard controls.
 // Docs: https://docs.bloxity.io/#html5
-import { GAME_SLUG, GAME_TITLE, SETTINGS, DEV_MODE, coerceSetting } from './config.js'
+import { BOXITY_BOARDS, GAME_SLUG, GAME_TITLE, PARTY_MAX, SETTINGS, DEV_MODE, coerceSetting } from './config.js'
+import { boxityEnv } from './boxityEnv.js'
 
 export function sdk() {
   if (DEV_MODE) return null
@@ -112,13 +113,7 @@ export function getPfp() {
   const raw = authState.user?.pfp || authState.guest?.pfp
   if (typeof raw !== 'string' || !raw) return ''
   try {
-    let base = 'https://static.bloxity.io'
-    try {
-      base = sdk()?.environment?.()?.staticUrl || base
-    } catch {
-      // Older SDK builds have no environment().
-    }
-    const url = new URL(raw, base)
+    const url = new URL(raw, boxityEnv().staticUrl)
     return /^https?:$/.test(url.protocol) ? url.href : ''
   } catch {
     return ''
@@ -178,10 +173,21 @@ export function init() {
     }
 
     unsubscribers.push(
-      SDK.player.onEvent((event) => {
+      SDK.player.onEvent((event, data) => {
         if (event === 'respawn_request') emit(respawnListeners)
+        else if (event === 'play_emote') emit(emoteListeners, String(data ?? ''))
+        else if (event === 'stop_emote') emit(emoteListeners, '')
+        else if (event === 'pointer_lock_changed' && data === false) document.exitPointerLock?.()
       }),
     )
+    // Platform features, each guarded: an older SDK build may not have one.
+    optional(() => SDK.game.registerFeature('emotes'))
+    optional(() => unsubscribers.push(SDK.chat.onMessage((m) => emit(chatListeners, m))))
+    optional(() => SDK.ads.onBreakStart(() => emit(adStartListeners)))
+    optional(() => SDK.ads.onBreakEnd(() => emit(adEndListeners)))
+    optional(() => SDK.ads.declareScreens({ lobby: {}, gameplay: {}, panel: {} }))
+    optional(() => SDK.leaderboard.define(BOXITY_BOARDS))
+    optional(() => SDK.party.enable({ maxPartySize: PARTY_MAX }))
 
     SDK.game.loadingStep('Building the island')
   } catch (err) {
@@ -213,6 +219,10 @@ export function notifyFirstFrame() {
   } catch {
     // Non-fatal.
   }
+}
+
+export function gameplay(on) {
+  optional(() => (on ? sdk()?.game.gameplayStart() : sdk()?.game.gameplayEnd()))
 }
 
 export function teardown() {
@@ -380,4 +390,90 @@ export function requestFullscreen(on) {
   } catch {
     // Ignore.
   }
+}
+
+// --- Platform features -------------------------------------------------------
+// Runs an SDK call that may be missing or throw; undefined then.
+function optional(fn) {
+  try {
+    return fn()
+  } catch (err) {
+    console.info('[bloxity] feature unavailable', err?.message ?? err)
+    return undefined
+  }
+}
+const emoteListeners = new Set()
+const chatListeners = new Set()
+const adStartListeners = new Set()
+const adEndListeners = new Set()
+const listen = (set) => (fn) => {
+  set.add(fn)
+  return () => set.delete(fn)
+}
+export const onEmote = listen(emoteListeners) // fn(id), '' = stop
+export const onChat = listen(chatListeners) // fn(message)
+export function onAdBreak(start, end) {
+  adStartListeners.add(start)
+  adEndListeners.add(end)
+}
+
+export const inPortal = () => !!optional(() => sdk()?.portal.isEmbeddedInLegion())
+// The account token our backend verifies with Boxity ('' = guest).
+export const getToken = () => (authState.user ? optional(() => sdk()?.auth.getToken()) || '' : '')
+
+// Chat bubble over a head (Boxity filters and sends the text).
+export function attachBubble(THREE, target, message, height) {
+  optional(() => sdk()?.chat.attachBubble(THREE, target, sdk().chat.bubbleText(message), { height }))
+}
+
+// "X joined you" toasts, shown by the portal for friends only.
+export function reportPlayer(name, joinedAfterUs) {
+  optional(() => (joinedAfterUs ? sdk()?.game.playerJoined(name) : sdk()?.game.playerInRoom(name)))
+}
+
+// A Boxity party arriving together: tell the portal which room it landed in.
+export async function reportParty(roomId) {
+  try {
+    const party = await sdk()?.party?.getLaunch()
+    if (party) sdk().party.joined(roomId)
+  } catch (err) {
+    console.info('[bloxity] party report failed', err?.message ?? err)
+  }
+}
+
+// Ads: screen reports (banners), rewarded videos, the death screen.
+export const adScreen = (type) => optional(() => sdk()?.ads.screen(type))
+export const adsAvailable = () => !!optional(() => sdk()?.ads.isAvailable())
+export async function showRewarded(placement) {
+  try {
+    return (await sdk()?.ads.showRewarded(placement)) ?? { status: 'disabled' }
+  } catch {
+    return { status: 'error' }
+  }
+}
+export const showDeathScreen = () => optional(() => sdk()?.deathScreen.show()) ?? null
+export const hideDeathScreen = () => optional(() => sdk()?.deathScreen.hide())
+
+// Looks (avatar/look.js).
+export const outfitKey = (look) => optional(() => sdk()?.avatar.getOutfitKeyFor({ ...look?.e, proportions: look?.p })) || ''
+export const skinTextureUrlFor = (equipped) => optional(() => sdk()?.avatar.getSkinTextureUrlFor(equipped)) || null
+export async function getCharacterFor(equipped) {
+  return (await sdk()?.avatar.getCharacterFor?.(equipped)) ?? null
+}
+export async function dressRig(THREE, GLTFLoader, root, key) {
+  if (!key) return null
+  try {
+    return (await sdk()?.character?.dress({ THREE, GLTFLoader, root, outfitKey: key })) ?? null
+  } catch (err) {
+    console.warn('[bloxity] character kit failed', err)
+    return null
+  }
+}
+
+// What you wear, for yourself and the other players: ids and proportions only.
+export function getLook() {
+  const e = getEquippedAvatar()
+  if (!e) return null
+  const worn = Object.fromEntries(Object.entries(e).filter(([k, v]) => k !== 'proportions' && v != null && v !== '' && v !== '-1'))
+  return { e: worn, p: getProportions() }
 }

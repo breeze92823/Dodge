@@ -12,7 +12,9 @@ import { OBJLoader } from 'three/examples/jsm/loaders/OBJLoader.js'
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js'
 import {
   Color,
+  DoubleSide,
   FrontSide,
+  Matrix4,
   MeshStandardMaterial,
   NearestFilter,
   NearestMipmapLinearFilter,
@@ -199,6 +201,44 @@ async function applyItem(root, slot, id) {
   anchor.add(object)
 }
 
+// Hand and shoe accessories are authored in the rest pose: parent each to its
+// wrist / ankle with inverse(bone rest, model space), the right one mirrored.
+// Must run before the rig is posed or reshaped.
+async function applyPair(root, slot, id) {
+  const item = await describeItem(id)
+  const fallback = itemUrls(slot, id)
+  let object
+  try {
+    object = await objLoader.loadAsync(assetUrl(item?.assetPaths?.mesh) || fallback.mesh)
+  } catch (err) {
+    console.warn('[avatarLoader] accessory failed to load', slot.key, err)
+    return
+  }
+  let texture = null
+  try {
+    texture = configureItemTexture(await textureLoader.loadAsync(assetUrl(item?.assetPaths?.texture) || fallback.texture))
+  } catch {
+    // Untextured beats missing.
+  }
+  const material = new MeshStandardMaterial({ ...(texture ? { map: texture } : { color: '#cccccc' }), ...MATERIAL_PBR.PLAYER, side: DoubleSide })
+  root.updateMatrixWorld(true)
+  slot.bones.forEach((name, side) => {
+    const bone = root.nodes[name]
+    if (!bone) return
+    const piece = object.clone()
+    piece.traverse((o) => {
+      if (!o.isMesh) return
+      o.castShadow = true
+      o.material = material
+    })
+    const local = new Matrix4().copy(root.matrixWorld).invert().multiply(bone.matrixWorld).invert()
+    if (side === 1) local.multiply(new Matrix4().makeScale(-1, 1, 1))
+    piece.matrixAutoUpdate = false
+    piece.matrix.copy(local)
+    bone.add(piece)
+  })
+}
+
 // A hat can insist on a head ('-1' = the stock one) because it is modelled
 // around it; a custom head would poke through. The portal applies this when
 // the hat is equipped, but looks reaching us another way (e.g. a remote
@@ -225,11 +265,8 @@ export async function attachEquippedAccessories(root, equipped, { signal, skinTe
     await applySkin(root, equipped, skinTextureUrl)
     if (signal?.aborted) return
     // Slots load in parallel; each one swallows its own failure.
-    await Promise.all(
-      AVATAR_SLOTS.filter((slot) => isEquipped(equipped[slot.key])).map((slot) =>
-        slot.kind === 'part' ? applyPart(root, slot, equipped[slot.key]) : applyItem(root, slot, equipped[slot.key]),
-      ),
-    )
+    const apply = { part: applyPart, item: applyItem, pair: applyPair }
+    await Promise.all(AVATAR_SLOTS.filter((slot) => isEquipped(equipped[slot.key])).map((slot) => apply[slot.kind](root, slot, equipped[slot.key])))
   } catch (err) {
     console.warn('[avatarLoader] equipping avatar failed', err)
   }
