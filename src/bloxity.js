@@ -185,7 +185,8 @@ export function init() {
     optional(() => unsubscribers.push(SDK.chat.onMessage((m) => emit(chatListeners, m))))
     optional(() => SDK.ads.onBreakStart(() => emit(adStartListeners)))
     optional(() => SDK.ads.onBreakEnd(() => emit(adEndListeners)))
-    optional(() => SDK.ads.declareScreens({ lobby: {}, gameplay: {}, panel: {} }))
+    // No ads during play: the one screen is 'gameplay', without `show`.
+    optional(() => SDK.ads.declareScreens({ gameplay: {} }))
     optional(() => SDK.leaderboard.define(BOXITY_BOARDS))
     optional(() => SDK.party.enable({ maxPartySize: PARTY_MAX }))
 
@@ -476,4 +477,33 @@ export function getLook() {
   if (!e) return null
   const worn = Object.fromEntries(Object.entries(e).filter(([k, v]) => k !== 'proportions' && v != null && v !== '' && v !== '-1'))
   return { e: worn, p: getProportions() }
+}
+
+// --- Social (game/social.js) ---------------------------------------------------
+export const hasSdk = () => !!sdk()
+// Opens Boxity's own sign-in (the game never sees a password). Call from a click.
+export const signIn = () => optional(() => sdk()?.auth.showAuthPopup())
+export const signOut = () => optional(() => sdk()?.auth.logout())
+export async function getFriends() {
+  try {
+    return (await sdk()?.social.getFriends()) ?? []
+  } catch (err) {
+    console.info('[bloxity] friends unavailable', err?.message ?? err)
+    return []
+  }
+}
+export async function inviteFriend(userId) {
+  try {
+    return !!(await sdk()?.social.inviteFriend(userId, GAME_SLUG))
+  } catch {
+    return false
+  }
+}
+export const inviteLink = () => optional(() => sdk()?.social.getInviteFriendsLink({ gameSlug: GAME_SLUG })) || ''
+export async function addFriend(userId) {
+  try {
+    return (await sdk()?.social.sendFriendRequest(userId)) ?? { success: false }
+  } catch (err) {
+    return { success: false, error: err?.message }
+  }
 }

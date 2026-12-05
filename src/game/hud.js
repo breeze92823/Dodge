@@ -7,6 +7,7 @@
 import './hud.css'
 import { ABILITIES, EVOLVES, FORMS, PADS, PETS_EQUIPPED, POWER_UPS, RARITY, RUN, STORE, AD_REWARD } from '../config.js'
 import * as bloxity from '../bloxity.js'
+import { createSocial, socialEnabled } from './social.js'
 import { abilityState } from './abilities.js'
 import { runState } from './run.js'
 import { sfx, setMusic, setMuted } from './audio.js'
@@ -58,6 +59,7 @@ function weekEnd() {
 }
 
 export function createHud(api) {
+  const social = { enabled: socialEnabled }
   // api: { abilities, pets, hooks: { onEvolve(), onForm() } }
   const root = el(`
   <div class="hud">
@@ -104,6 +106,7 @@ export function createHud(api) {
         <button class="mini" data-act="mute" title="Sound">${icon.sound}</button>
         <button class="mini" data-act="music" title="Music">${icon.music}</button>
         <button class="mini" data-act="respawn" title="Respawn">${icon.respawn}</button>
+        ${social.enabled() ? `<button class="mini" data-open="social" title="Friends and account">${icon.people}</button>` : ''}
       </div>
       <button class="offer cyber" data-act="offer" data-id="cyber">
         <div class="art">${icon.pet}</div>
@@ -244,6 +247,7 @@ export function createHud(api) {
   }
   function open(name) {
     current = name
+    if (name === 'social') people.load()
     winLayer.classList.remove('hidden')
     document.exitPointerLock?.()
     sfx.click()
@@ -277,7 +281,10 @@ export function createHud(api) {
   const bar = (label, now, need, cls = '') => `
     <div class="pbar ${cls}"><i style="width:${Math.min(100, (now / Math.max(1, need)) * 100)}%"></i><span class="ol">${label} ${fmt(now)}/${fmt(need)}</span>${now >= need ? '<em class="ol">READY!</em>' : ''}</div>`
 
+  // Friends / account window (game/social.js).
+  const people = createSocial({ toast: (m, k) => toast(m, k), changed: () => current === 'social' && queueRender() })
   const views = {
+    social: () => `${header('Friends', 'blue', icon.people)}${people.view()}`,
     powerups() {
       return `${header('Power-Ups', 'pink', icon.crate)}
       <div class="win-body hscroll">
@@ -448,6 +455,16 @@ export function createHud(api) {
   }
   const actions = {
     close,
+    signin: () => people.signIn(),
+    signout: () => people.signOut(),
+    avatar() {
+      close()
+      people.customize()
+    },
+    copylink: () => people.copyLink(),
+    invite: (id) => people.invite(id),
+    addfriend: (id) => people.addFriend(id),
+    reloadfriends: () => people.load(),
     adboost: () => api.hooks.watchAd?.(),
     gift() {
       if (Date.now() < save.freeGiftAt) return deny(`Next free gift in ${fmtLong(save.freeGiftAt - Date.now())}`)

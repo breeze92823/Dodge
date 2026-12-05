@@ -1,5 +1,5 @@
 // The other players in your server room, drawn from the backend's roster with
-// their own Boxity look, Dodge implants, name, emotes and chat bubbles. There
+// their own Boxity look, Dodge implants, pets, name, emotes and chat bubbles. There
 // are no teams: everyone is shown, in the lobby and in The Run. Cosmetic only
 // (no collision, no combat).
 import * as THREE from 'three'
@@ -10,6 +10,7 @@ import { buildAvatar, disposeAvatar } from '../avatar/look.js'
 import { captureBind, createEmoter } from '../avatar/emotes.js'
 import { label } from '../propkit.js'
 import { applyForm } from './forms.js'
+import { addDrone, flyDrones, removeDrone } from './pets.js'
 import { net } from '../net.js'
 import * as bloxity from '../bloxity.js'
 
@@ -30,6 +31,7 @@ export function createRemotePlayers(scene, localRoot) {
   let roomSeen = null
   let settled = 0 // s since joining: tells players already there from newcomers
   let loading = 0
+  let time = 0
 
   function wear(r, avatar) {
     const emote = r.emoter.id
@@ -51,7 +53,7 @@ export function createRemotePlayers(scene, localRoot) {
     const root = new Group()
     const body = new Group()
     root.add(body)
-    const r = { sid, root, body, avatar: null, animator: null, emoter: createEmoter(), lookJson: '', formKey: '', tag: null, name: '', emoteSeq: s.emoteSeq, userId: '', gone: false }
+    const r = { sid, root, body, avatar: null, animator: null, emoter: createEmoter(), lookJson: '', formKey: '', petKey: '', drones: [], tag: null, name: '', emoteSeq: s.emoteSeq, userId: '', gone: false }
     wear(r, buildDefaultCharacter())
     root.position.set(s.x, s.y, s.z)
     body.rotation.y = s.yaw
@@ -69,8 +71,17 @@ export function createRemotePlayers(scene, localRoot) {
     r.tag = null
   }
 
+  // Their equipped pets, only near enough to see (`ids` '' = none).
+  function setPets(r, ids) {
+    if (r.petKey === ids) return
+    r.petKey = ids
+    for (const d of r.drones) removeDrone(scene, d)
+    r.drones = ids ? ids.split(',').map((id) => addDrone(scene, id, r.root.position)).filter(Boolean) : []
+  }
+
   function remove(r) {
     r.gone = true
+    setPets(r, '')
     scene.remove(r.root)
     disposeAnimator(r.animator)
     disposeAvatar(r.avatar)
@@ -142,6 +153,7 @@ export function createRemotePlayers(scene, localRoot) {
       const roster = room?.state?.players
       if (!roster) return
       settled += dt
+      time += dt
       near.length = 0
       roster.forEach((s, sid) => {
         if (sid === room.sessionId) return
@@ -162,7 +174,10 @@ export function createRemotePlayers(scene, localRoot) {
           r.emoter.play(s.emote)
         }
         r.root.visible = i < cap && r.dist < REMOTE.drawDist
-        if (!r.root.visible) return void r.root.position.set(s.x, s.y, s.z)
+        if (!r.root.visible) {
+          setPets(r, '')
+          return void r.root.position.set(s.x, s.y, s.z)
+        }
         if (s.avatar !== r.lookJson && r.dist < REMOTE.dressDist && loading < 2) dress(r, s.avatar)
         const formKey = `${s.form}|${s.evolve}`
         if (formKey !== r.formKey) {
@@ -172,6 +187,8 @@ export function createRemotePlayers(scene, localRoot) {
         // The name stays clear of a tall or big-headed look.
         if (r.tag) r.tag.position.y = REMOTE.tagY * (r.avatar.scale.y / r.avatar.scale.x) + Math.max(0, (r.avatar.nodes?.Neck1?.scale.y ?? 1) - 1) * 0.5
         const vy = step(r, s, dt)
+        setPets(r, r.dist < (COARSE_POINTER ? REMOTE.petDistMobile : REMOTE.petDist) ? (s.pets ?? '') : '')
+        flyDrones(r.drones, r.root.position, r.body.rotation.y, dt, time)
         if (r.dist > REMOTE.animateDist) return
         r.animator?.update(dt, { grounded: !s.air, speed: s.speed, verticalVelocity: vy, turn: 0 })
         r.emoter.update(r.avatar, dt)

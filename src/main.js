@@ -203,11 +203,11 @@ const refreshForm = () => {
   applyForm(avatar, animator)
   setAfterimageSource(avatar)
 }
-platform = createPlatform({ player, toast, getHud: () => hud })
+platform = createPlatform({ player, toast })
 const remotes = createRemotePlayers(scene, playerGroup)
 hud = createHud({ abilities, pets, interact, respawn: () => respawn(), hooks: { onEvolve: refreshForm, onForm: refreshForm, watchAd: platform.watchAd } })
-// The others see your implants and form.
-const shareForm = () => setLook({ form: currentForm().id, evolve: save.evolve })
+// The others see your implants, form and equipped pets.
+const shareForm = () => setLook({ form: currentForm().id, evolve: save.evolve, pets: save.pets.filter((p) => p.eq).map((p) => p.id) })
 onChange(shareForm)
 shareForm()
 // Server saves: a signed-in player's progress is loaded from the backend (the only save).

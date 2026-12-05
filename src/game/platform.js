@@ -1,18 +1,17 @@
 // What the game owes the Boxity portal while it runs: the death screen, screen
-// reports and ad breaks, rewarded ads, and your own emotes.
+// report and ad breaks, rewarded ads, and your own emotes.
 import { AD_REWARD } from '../config.js'
 import * as bloxity from '../bloxity.js'
 import { net, requestAdReward, sendEmote } from '../net.js'
 import { createEmoter } from '../avatar/emotes.js'
 import { setAdMute } from './audio.js'
 import { addBoost } from './state.js'
-import { runState } from './run.js'
 
-export function createPlatform({ player, toast, getHud }) {
+export function createPlatform({ player, toast }) {
   const emoter = createEmoter()
   let adBreak = false
   let dead = null // { handle, finish, layer, onKey }
-  let screen = ''
+  let reported = false
   let watching = false
 
   function setBreak(on) {
@@ -99,10 +98,11 @@ export function createPlatform({ player, toast, getHud }) {
         sendEmote('')
       }
       emoter.update(avatar, dt)
-      const next = dead ? screen : getHud()?.isOpen() ? 'panel' : runState.active ? 'gameplay' : 'lobby'
-      if (next !== screen) {
-        screen = next
-        bloxity.adScreen(next)
+      // Hub, The Run and the windows over them (the world runs on behind) are all play: never
+      // report a lobby, menu or panel screen, or Boxity may put banners and midroll ads over it.
+      if (!reported) {
+        reported = true
+        bloxity.adScreen('gameplay')
       }
     },
     stopEmote: () => emoter.stop(), // the avatar is being replaced

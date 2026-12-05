@@ -1218,3 +1218,13 @@
 .death-card p { margin: 0; font-size: clamp(14px, 4vw, 18px); }
 .death-card button { min-width: 200px; min-height: 52px; padding: 10px 24px; border: 0; border-radius: 14px; background: #3dff6a; color: #07210f; font: 700 20px Fredoka, sans-serif; cursor: pointer; touch-action: manipulation; }
 .death-card button:disabled { background: #5a566e; color: #d8d4ea; cursor: default; }
+
+/* Friends and account window (game/social.js). */
+.social-body { display: flex; flex-direction: column; gap: 8px; min-width: min(80vw, 420px); }
+.social-me, .social-row { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+.social-me b, .social-row b { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; text-align: left; }
+.social-row { padding: 4px 8px; border-radius: 10px; background: rgba(255, 255, 255, 0.08); }
+.social-row small { opacity: 0.75; }
+.social-body .btn { min-height: 44px; font-size: max(13px, calc(var(--u) * 2.4)); }
+.social-body h4 { margin: 6px 0 0; }
+.social-link { width: 100%; box-sizing: border-box; min-height: 36px; padding: 4px 8px; border-radius: 8px; border: 0; font: 14px Fredoka, sans-serif; user-select: text; -webkit-user-select: text; }
