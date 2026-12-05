@@ -150,13 +150,30 @@ function disposeGhosts() {
   ghosts.length = 0
 }
 
+// Clones the avatar without its userData. three deep-copies userData through
+// JSON, and the avatar's holds live objects (the character kit's outfit,
+// forms.js's original materials) that throw or cost a lot to serialize.
+// Ghosts never read it.
+function cloneBare(root) {
+  const held = []
+  root.traverse((o) => {
+    held.push([o, o.userData])
+    o.userData = {}
+  })
+  try {
+    return cloneSkeleton(root)
+  } finally {
+    for (const [o, data] of held) o.userData = data
+  }
+}
+
 function build() {
   dirty = false
   disposeGhosts()
   if (!source || !scene) return
   const n = poolSize()
   for (let i = 0; i < n; i++) {
-    const clone = cloneSkeleton(source)
+    const clone = cloneBare(source)
     const mat = ghostMaterial()
     clone.traverse((o) => {
       if (o.isMesh || o.isSkinnedMesh) {
